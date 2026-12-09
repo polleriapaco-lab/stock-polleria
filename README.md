@@ -15,3 +15,7 @@ Por defecto, aumentar stock no solicita fecha. Al descontar se registra la caduc
 ### Ajuste 2.2
 
 Simplifica las caducidades con un botón FECHAS independiente. La fecha sin abrir y la fecha una vez abierto o elaborado se escriben manualmente, sin cálculo obligatorio de seis días. Los botones + y - vuelven a dedicarse únicamente a cambiar el stock.
+
+### Versión 2.3
+
+Añade un asistente de voz opcional con Gemini. Se puede guardar la clave API cifrada en la tablet, hablar en español para proponer cambios de caducidad y confirmar el cambio antes de guardarlo. La app también incluye reconocimiento de voz nativo y no modifica las funciones de stock, pedidos, historial ni copias de seguridad.
