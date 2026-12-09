@@ -86,6 +86,7 @@
         <div class="settings-box"><h3>🔔 Avisos</h3><p>La tablet avisará cuando un producto alcance su stock mínimo. Los avisos también quedan visibles dentro de la aplicación.</p><button class="secondary" id="testNotification">Probar aviso</button></div>
         <div class="settings-box"><h3>📷 Imágenes</h3><p>Puedes elegir una fotografía de la tablet, guardar un enlace de imagen o abrir una búsqueda en Internet desde la ficha del producto.</p><button class="secondary" id="openProductForm">Añadir producto con imagen</button></div>
         <div class="settings-box"><h3>🏪 Proveedores</h3><p>Guarda el nombre y teléfono en cada producto. La lista de compra se agrupa automáticamente y abre WhatsApp con el pedido preparado.</p><button class="secondary" data-go="orders">Ver pedidos pendientes</button></div>
+        <div class="settings-box"><h3>🤖 Asistente de voz Gemini</h3><p>Habla para cambiar las fechas de caducidad. La aplicación te pedirá confirmación antes de guardar cualquier cambio.</p><div class="button-row"><button class="primary" id="voiceAssistant">🎙️ Hablar y cambiar fechas</button><button class="secondary" id="geminiKeyBtn">🔐 Configurar Gemini</button></div><p class="small" id="geminiStatus" style="margin-top:10px"></p></div>
       </div>
     </section>
   </main>
@@ -141,6 +142,19 @@
         </div>
         <div class="form-actions"><button class="secondary" type="button" id="cancelMovement">Cancelar</button><button class="primary" type="submit" id="confirmMovement">DESCONTAR</button></div>
       </form>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="geminiModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="geminiTitle" style="width:min(650px,96vw)">
+      <div class="modal-head"><div><h2 id="geminiTitle">🤖 Configurar Gemini</h2><p class="subtitle">La clave se guarda protegida en esta tablet.</p></div><button class="close" id="closeGemini" aria-label="Cerrar">×</button></div>
+      <div class="expiry-help" style="margin-top:16px">Crea una clave en Google AI Studio y pégala aquí. No la envíes por WhatsApp ni por este chat. Necesitarás internet para hablar con Gemini.</div>
+      <label style="display:flex;flex-direction:column;gap:6px;margin-top:16px;font-weight:800">Clave API de Gemini<input class="field" id="geminiKeyField" type="password" autocomplete="off" placeholder="AIza…"></label>
+      <div class="form-actions"><button class="secondary" type="button" id="cancelGemini">Cancelar</button><button class="primary" type="button" id="saveGeminiKey">GUARDAR CLAVE PROTEGIDA</button></div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="voiceModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" style="width:min(650px,96vw);text-align:center">
+      <h2>🎙️ Asistente de Stock</h2><p class="subtitle" id="voiceStatus">Pulsa el botón y habla con naturalidad.</p><div style="font-size:64px;margin:24px 0">🎙️</div><div class="movement-note" id="voiceText">Todavía no he recibido ninguna orden.</div><div class="form-actions" style="justify-content:center"><button class="secondary" type="button" id="cancelVoice">Cancelar</button><button class="primary" type="button" id="startListening">🎙️ HABLAR</button></div>
     </div>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -296,6 +310,14 @@
         var message='Buenos días, necesito realizar el siguiente pedido:\n\n'+items.map(function(x){return '• '+niceNumber(x.qty)+' '+x.p.unit+' de '+x.p.name}).join('\n')+'\n\nMuchas gracias.\nLa Pollería 2.0';
         if(window.StockAndroid&&StockAndroid.shareWhatsApp)StockAndroid.shareWhatsApp(phone,message);else window.open('https://wa.me/'+phone.replace(/\D/g,'')+'?text='+encodeURIComponent(message),'_blank')
       }
+      function currentExpiryContext(){return state.products.filter(function(p){return p.expiryTracked}).map(function(p){var s=nearestBatch(p),o=nearestOpened(p);return p.name+' | sin abrir: '+(s?s.expiry:'sin fecha')+' | abierto/elaborado: '+(o?o.expiry:'sin fecha')}).join(' ; ')}
+      function openGeminiModal(){if(window.StockAndroid&&StockAndroid.hasGeminiKey&&StockAndroid.hasGeminiKey())$('geminiStatus').textContent='✅ Gemini está configurado en esta tablet.';$('geminiModal').hidden=false}
+      function startVoiceAssistant(){if(!(window.StockAndroid&&StockAndroid.startVoiceInput)){toast('Esta versión aún no tiene reconocimiento de voz nativo.');return}$('voiceModal').hidden=false;$('voiceText').textContent='Pulsa HABLAR y dime, por ejemplo: “pon la caducidad abierta del Villarroy para el viernes”.';$('voiceStatus').textContent='Pulsa el botón y habla con naturalidad.'}
+      function requestVoice(){if(window.StockAndroid&&StockAndroid.startVoiceInput)StockAndroid.startVoiceInput();else toast('Reconocimiento de voz no disponible.')}
+      function findProduct(name){var n=(name||'').toLowerCase();return state.products.find(function(p){return p.name.toLowerCase()===n})||state.products.find(function(p){return p.name.toLowerCase().indexOf(n)>=0||n.indexOf(p.name.toLowerCase())>=0})}
+      window.voiceStatus=function(text){$('voiceStatus').textContent=text};
+      window.voiceResult=function(text){$('voiceText').textContent='“'+text+'”';$('voiceStatus').textContent='Consultando a Gemini…';if(window.StockAndroid&&StockAndroid.askGemini)StockAndroid.askGemini(text,currentExpiryContext())};
+      window.geminiResult=function(raw){try{var outer=JSON.parse(raw),text=outer.candidates&&outer.candidates[0]&&outer.candidates[0].content&&outer.candidates[0].content.parts&&outer.candidates[0].content.parts[0].text||'';text=text.replace(/```json|```/g,'').trim();var command=JSON.parse(text);if(command.action!=='set_expiry'){toast('No he encontrado un cambio de fecha claro.');return}var product=findProduct(command.product);if(!product){toast('No encuentro ese producto en el stock.');return}var sealed=command.sealed||'',opened=command.opened||'',summary='Producto: '+product.name+'\nCaducidad sin abrir: '+(sealed||'sin cambios')+'\nCaducidad abierto/elaborado: '+(opened||'sin cambios');if(!confirm('Gemini propone este cambio:\n\n'+summary+'\n\n¿Quieres guardarlo?'))return;var oldS=nearestBatch(product),oldO=nearestOpened(product);if(sealed)product.batches=[{id:'s'+Date.now(),qty:Math.max(1,product.stock),expiry:sealed,created:new Date().toISOString()}];if(opened)product.openedBatches=[{id:'o'+Date.now(),qty:oldO?oldO.qty:1,expiry:opened,created:new Date().toISOString()}];addHistory(product,0,'Cambio por voz · '+summary.replace(/\n/g,' · '));renderAll();$('voiceModal').hidden=true;toast('✅ Fecha actualizada por voz.')}catch(e){toast('Gemini no ha devuelto una orden válida. Inténtalo de nuevo.')}};
       document.querySelectorAll('.tab').forEach(function(b){b.addEventListener('click',function(){setTab(b.dataset.tab)})});
       document.querySelectorAll('[data-go]').forEach(function(b){b.addEventListener('click',function(){setTab(b.dataset.go)})});
       $('search').addEventListener('input',renderProducts);$('categoryFilter').addEventListener('change',renderProducts);
@@ -329,6 +351,7 @@
       function restore(){if(window.StockAndroid&&StockAndroid.importBackup)StockAndroid.importBackup();else $('restoreFile').click()}
       $('backupTop').addEventListener('click',backup);$('backupBtn').addEventListener('click',backup);$('restoreBtn').addEventListener('click',restore);
       $('testNotification').addEventListener('click',function(){if(window.StockAndroid&&StockAndroid.notifyLowStock)StockAndroid.notifyLowStock('Prueba de aviso','La aplicación de stock funciona correctamente');toast('🔔 Aviso enviado a la tablet.')});
+      $('geminiKeyBtn').addEventListener('click',openGeminiModal);$('closeGemini').addEventListener('click',function(){$('geminiModal').hidden=true});$('cancelGemini').addEventListener('click',function(){$('geminiModal').hidden=true});$('saveGeminiKey').addEventListener('click',function(){var key=$('geminiKeyField').value.trim();if(!key){toast('Escribe la clave de Gemini.');return}if(window.StockAndroid&&StockAndroid.saveGeminiKey)StockAndroid.saveGeminiKey(key);$('geminiKeyField').value='';$('geminiModal').hidden=true});$('voiceAssistant').addEventListener('click',startVoiceAssistant);$('startListening').addEventListener('click',requestVoice);$('cancelVoice').addEventListener('click',function(){$('voiceModal').hidden=true});window.geminiKeySaved=function(){$('geminiStatus').textContent='✅ Gemini está configurado en esta tablet.';toast('🔐 Clave de Gemini guardada de forma protegida.')};
       window.backupSaved=function(){state.lastBackup=new Date().toISOString();save();toast('💾 Copia guardada correctamente.')};
       window.nativeError=function(message){toast('No se pudo completar: '+message)};
       window.restoreStockBackup=function(json){try{var parsed=JSON.parse(json);var restored=parsed.data||parsed;if(!restored||!Array.isArray(restored.products))throw new Error('Archivo no válido');state=normalise(restored);save();renderAll();toast('✅ Copia restaurada correctamente.')}catch(e){toast('El archivo de copia no es válido.')}};
